@@ -127,12 +127,20 @@ function kapak(blob){return new Promise(ok=>{
   v.onloadeddata=()=>{v.onseeked=()=>v.requestVideoFrameCallback?(v.requestVideoFrameCallback(ciz),setTimeout(ciz,400)):ciz();v.currentTime=Math.min(.3,(v.duration||1)/2)};
   v.src=u;v.play().then(()=>v.pause()).catch(()=>{});
 })}
+const ozet=async b=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',b))].map(x=>x.toString(16).padStart(2,'0')).join('');
+const var_=sha=>list.some(v=>v.sha===sha||v.eskiSha===sha);
+// eskiSha: videonun küçültülmeden önceki hali. O hali uygulamadaysa yerine geçer; başlık ve etiketler korunur.
 async function ekle(blob,m){
-  const buf=new Uint8Array(await blob.arrayBuffer());
-  const sha=[...new Uint8Array(await crypto.subtle.digest('SHA-256',buf))].map(x=>x.toString(16).padStart(2,'0')).join('');
+  const buf=new Uint8Array(await blob.arrayBuffer()),sha=await ozet(buf);
   if(list.some(v=>v.sha===sha))return false;
+  const eski=m.eskiSha&&list.find(v=>v.sha===m.eskiSha);
+  if(!eski&&(var_(sha)||(m.eskiSha&&var_(m.eskiSha))))return false;
   const type=blob.type||'video/mp4',b=new Blob([buf],{type});
-  const v={id:crypto.randomUUID(),title:m.title,tags:m.tags,by:m.by||'',at:m.at||Date.now(),type,sha,crc:crc32(buf),size:b.size,fav:!!m.fav,yedek:!!m.yedek,kapak:await kapak(b)};
+  if(eski){
+    const v={...eski,type,sha,eskiSha:m.eskiSha,crc:crc32(buf),size:b.size,kapak:await kapak(b)||eski.kapak,yedek:false};
+    await yaz((i,d)=>{i.put(v);d.put(b,v.id)});list[list.indexOf(eski)]=v;return true;
+  }
+  const v={id:crypto.randomUUID(),eskiSha:m.eskiSha||'',title:m.title,tags:m.tags,by:m.by||'',at:m.at||Date.now(),type,sha,crc:crc32(buf),size:b.size,fav:!!m.fav,yedek:!!m.yedek,kapak:await kapak(b)};
   await yaz((i,d)=>{i.put(v);d.put(b,v.id)});
   list.push(v);return true;
 }
@@ -156,6 +164,29 @@ async function toMp4(f){
     await out.finalize();
     return new Blob([target.buffer],{type:'video/mp4'});
   }catch(e){console.warn('MP4 yapılamadı, aslı saklanıyor',e);return f}
+}
+
+// ---- Yeni videoyu WhatsApp'ın çabuk işleyeceği hale getirir: H.264, 30 kare. Olmazsa aslı kalır ----
+async function kucult(f,onP){
+  let c;
+  try{
+    const M=await import('./mediabunny.mjs');
+    if(!await M.canEncodeVideo('avc'))return null;
+    const input=new M.Input({source:new M.BlobSource(f),formats:M.ALL_FORMATS}),target=new M.BufferTarget();
+    const v=await input.getPrimaryVideoTrack(),a=await input.getPrimaryAudioTrack();if(!v)return null;
+    const sn=await input.computeDuration(),W=v.displayWidth,H=v.displayHeight;
+    if(v.codec==='avc'&&f.size*8/sn<4e6&&f.type==='video/mp4')return null;
+    const k=Math.min(1,1280/Math.max(W,H)),cift=x=>Math.max(2,Math.round(x*k/2)*2);
+    c=await M.Conversion.init({input,output:new M.Output({format:new M.Mp4OutputFormat({fastStart:'in-memory'}),target}),
+      video:t=>t.id===v.id?{codec:'avc',bitrate:3e6,frameRate:30,width:cift(W),height:cift(H),fit:'fill',forceTranscode:true}:{discard:true},
+      audio:t=>a&&t.id===a.id?{codec:'aac'}:{discard:true}});
+    // Görüntü veya ses eksik kalacaksa hiç dokunma, aslını sakla.
+    if(!c.isValid||[v,a].some(x=>x&&!c.utilizedTracks.some(t=>t.id===x.id)))return null;
+    c.onProgress=onP;let z;
+    try{await Promise.race([c.execute(),new Promise((_,no)=>z=setTimeout(()=>no(Error('zaman aşımı')),2e4+sn*5e3))])}finally{clearTimeout(z)}
+    const b=new Blob([target.buffer],{type:'video/mp4'});
+    return b.size<f.size?b:null;
+  }catch(e){console.warn('Küçültülemedi, aslı saklanıyor',e);c?.cancel().catch(()=>{});return null}
 }
 
 // ---- Liste ----
@@ -201,7 +232,13 @@ async function gonder(f){
 // Eklerken kapak alınamadıysa ilk izlemede tamamlanır.
 $('vV').ontimeupdate=()=>{const v=cur,e=$('vV');if(!v||v.kapak||e.currentTime<.2||!e.videoWidth)return;
   try{const c=document.createElement('canvas');c.width=320;c.height=Math.round(320*e.videoHeight/e.videoWidth);c.getContext('2d').drawImage(e,0,0,c.width,c.height);v.kapak=c.toDataURL('image/jpeg',.7);guncelle(v).catch(()=>{})}catch{}};
-$('share').onclick=()=>gonder(file).catch(e=>toast('Paylaşılamadı: '+hata(e)));
+// Paylaşırken video bırakılır; yoksa arkada oynamayı sürdürüp WhatsApp'ı yavaşlatır.
+$('share').onclick=async()=>{
+  const e=$('vV'),v=cur,f=file,t=e.currentTime;e.pause();e.removeAttribute('src');e.load();$('share').disabled=true;
+  try{await gonder(f)}catch(x){toast('Paylaşılamadı: '+hata(x))}
+  if(cur===v&&url){e.src=url+'#t='+t.toFixed(2);$('share').disabled=false}
+};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)$('vV').pause()});
 const adim=d=>{const i=shown.findIndex(v=>v.id===cur.id);if(shown.length)ac(shown[(i+d+shown.length)%shown.length])};
 $('prev').onclick=()=>adim(-1);$('next').onclick=()=>adim(1);
 $('fav').onclick=()=>{cur.fav=!cur.fav;$('fav').textContent=cur.fav?'Favoriden çıkar':'Favorile';guncelle(cur).catch(e=>toast(hata(e)))};
@@ -232,7 +269,8 @@ $('uf').onsubmit=async e=>{
     kalici();let bad=0,yeni=0,ayni=0;
     for(const[i,f]of picked.entries()){
       const fs=$('rows').querySelector(`[data-i="${i}"]`);if(!fs)continue;const st=fs.querySelector('.st');st.className='st';st.textContent='Kaydediliyor';
-      try{const m=read(i);await ekle(await toMp4(f),m)?yeni++:ayni++;fs.remove()}catch(x){bad++;st.className='st bad';st.textContent='Kaydedilemedi: '+hata(x)}
+      try{const m=read(i),h=await ozet(await f.arrayBuffer());
+        if(var_(h))ayni++;else{const q=await toMp4(f),k=await kucult(q,p=>st.textContent='Gönderime hazırlanıyor, %'+Math.round(p*100));await ekle(k||q,{...m,eskiSha:h})?yeni++:ayni++}fs.remove()}catch(x){bad++;st.className='st bad';st.textContent='Kaydedilemedi: '+hata(x)}
     }
     draw();if(!bad)$('up').close();toast(yeni+' video kaydedildi.'+(ayni?' '+ayni+' video zaten vardı.':'')+(bad?' '+bad+' video kaydedilemedi.':''));
   }
@@ -243,7 +281,7 @@ $('uf').onsubmit=async e=>{
 const enc=new TextEncoder(),PARCA=80e6;
 function zip(ad,vs){
   const adlar=new Set(),es=vs.map(v=>{let a=slug(v.title)+ext(v.type);for(let i=2;adlar.has(a);i++)a=slug(v.title)+'-'+i+ext(v.type);adlar.add(a);return{v,ad:'videolar/'+a}});
-  const l=enc.encode(JSON.stringify(es.map(({v,ad})=>({dosya:ad,title:v.title,tags:v.tags,by:v.by,at:v.at,type:v.type,fav:v.fav,sha:v.sha})),null,1));
+  const l=enc.encode(JSON.stringify(es.map(({v,ad})=>({dosya:ad,title:v.title,tags:v.tags,by:v.by,at:v.at,type:v.type,fav:v.fav,sha:v.sha,eskiSha:v.eskiSha||''})),null,1));
   return Promise.all(es.map(async e=>{const b=await oku('dosya',e.v.id);if(!b)throw Error(e.v.title+' okunamadı');return{ad:e.ad,b,crc:e.v.crc,n:e.v.size}})).then(fs=>{
     fs.unshift({ad:'liste.json',b:l,crc:crc32(l),n:l.length});
     const p=[],c=[];let o=0;const d=new Date(),dt=((d.getFullYear()-1980)<<9|(d.getMonth()+1)<<5|d.getDate()),tm=d.getHours()<<11|d.getMinutes()<<5;
@@ -310,7 +348,7 @@ $('res').onchange=async e=>{
     for(const p of vs){
       const m=liste.get(p.ad)||{},t=String(m.title||p.ad.replace(/\.\w+$/,'')).slice(0,80);$('bS').textContent=`${++k} / ${vs.length}: ${t}`;
       try{const b=await p.al(),type=/\.webm$/i.test(p.ad)?'video/webm':/\.mov$/i.test(p.ad)?'video/quicktime':'video/mp4';
-        await ekle(new Blob([b],{type}),{title:t,tags:Array.isArray(m.tags)?m.tags.map(String):[],by:String(m.by||''),at:Number(m.at)||Date.now(),fav:m.fav===true,yedek:liste.has(p.ad)})?yeni++:ayni++;
+        await ekle(new Blob([b],{type}),{title:t,tags:Array.isArray(m.tags)?m.tags.map(String):[],by:String(m.by||''),at:Number(m.at)||Date.now(),fav:m.fav===true,eskiSha:/^[0-9a-f]{64}$/.test(m.eskiSha)?m.eskiSha:'',yedek:liste.has(p.ad)})?yeni++:ayni++;
       }catch(x){bad.push(t+': '+hata(x))}
     }
     if(!vs.length&&!bad.length)bad.push('Seçtiğin dosyalarda video yok');
