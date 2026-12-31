@@ -44,6 +44,14 @@ header,main{max-width:1240px;margin:auto;padding:16px}header{padding-bottom:0}ma
 #empty{text-align:center;padding:20px 0 48px}#empty svg{width:min(300px,80%);height:auto}#empty h2{font-size:30px;margin:12px 0 6px}#empty p{margin:0 auto 18px;max-width:42ch}
 dialog{border:0;padding:0;color:var(--ink);background:var(--bg);width:min(520px,100%);max-width:100%;max-height:calc(100% - env(safe-area-inset-top) - env(safe-area-inset-bottom));border-radius:18px}
 dialog::backdrop{background:#000b}
+/* Pencere açıkken ana sayfa kaymaz */
+html:has(dialog[open]),html:has(dialog[open]) body{overflow:hidden}
+dialog{overscroll-behavior:contain}
+#view,#view *{touch-action:none}
+#view::backdrop{background:rgb(0 0 0/var(--koyu,.73))}
+#view.don{transition:transform .2s ease-out}
+.tut{flex:none;width:44px;height:5px;border-radius:9px;background:#fff3bf88;margin:9px auto}
+@media(prefers-reduced-motion:reduce){#view.don{transition:none}}
 #view{background:#17130a;color:#fff3bf;height:min(860px,100%)}#view[open]{display:flex;flex-direction:column}
 #view video{flex:1;min-height:0;width:100%;object-fit:contain;background:#000}
 #view h2{font-size:24px;overflow-wrap:anywhere}#view p{margin:0;font-size:14px;overflow-wrap:anywhere}
@@ -75,6 +83,7 @@ label{font-size:14px;font-weight:600;display:grid;gap:4px}
   </section>
 </main>
 <dialog id="view" aria-labelledby="vT">
+  <div class="tut"></div>
   <video id="vV" playsinline loop controls></video>
   <div class="pad">
     <h2 id="vT"></h2><p id="vP"></p>
@@ -243,6 +252,27 @@ const adim=d=>{const i=shown.findIndex(v=>v.id===cur.id);if(shown.length)ac(show
 $('prev').onclick=()=>adim(-1);$('next').onclick=()=>adim(1);
 $('fav').onclick=()=>{cur.fav=!cur.fav;$('fav').textContent=cur.fav?'Favoriden çıkar':'Favorile';guncelle(cur).catch(e=>toast(hata(e)))};
 $('closeV').onclick=()=>$('view').close();
+// Aşağı iterek kapatma. Yatay hareket (video çubuğu) ve tek dokunuşlar etkilenmez.
+{
+  const d=$('view');let b=null,yon='',y=0;
+  const koy=(n,anim)=>{y=n;d.classList.toggle('don',!!anim);d.style.transform=n?`translateY(${n}px)`:'';d.style.setProperty('--koyu',Math.max(.1,.73*(1-n/600)))};
+  const sifirla=()=>{b=null;yon='';koy(0)};
+  d.addEventListener('touchstart',e=>{if(e.touches.length>1){if(yon==='asagi')koy(0,true);b=null;yon='';return}const t=e.touches[0];b={x:t.clientX,y:t.clientY,iz:[]};yon=''},{passive:true});
+  d.addEventListener('touchmove',e=>{
+    if(!b)return;const t=e.touches[0],dx=t.clientX-b.x,dy=t.clientY-b.y;
+    if(!yon&&Math.hypot(dx,dy)>10)yon=dy>Math.abs(dx)*1.3?'asagi':'diger';
+    if(yon==='asagi'){e.preventDefault();koy(Math.max(0,dy-10));b.iz.push([e.timeStamp,dy]);if(b.iz.length>5)b.iz.shift()}
+  },{passive:false});
+  const birak=e=>{
+    if(!b||yon!=='asagi'){b=null;yon='';return}
+    e.preventDefault(); // Parmak bir düğmenin üstünden kalkarsa düğme çalışmasın.
+    const i=b.iz,son=i.at(-1),hiz=e.timeStamp-son[0]<100?(son[1]-i[0][1])/Math.max(1,son[0]-i[0][0]):0,kapat=e.type==='touchend'&&(y>120||(y>30&&hiz>.4));b=null;yon='';
+    if(!kapat)return koy(0,true);
+    koy(innerHeight,true);$('vV').pause();const v=cur;setTimeout(()=>{if(cur===v&&d.open)d.close();sifirla()},200);
+  };
+  d.addEventListener('touchend',birak,{passive:false});d.addEventListener('touchcancel',birak,{passive:false});
+  d.addEventListener('close',sifirla);
+}
 $('view').onclose=()=>{$('vV').pause();$('vV').removeAttribute('src');$('vV').load();if(url)URL.revokeObjectURL(url);url='';cur=file=null};
 $('del').onclick=async()=>{
   if($('del').textContent==='Sil'){$('del').textContent='Kalıcı olarak sil';return}
