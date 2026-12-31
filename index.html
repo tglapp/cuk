@@ -28,15 +28,19 @@ button:disabled{opacity:.55}
 input{font-size:16px;width:100%;min-height:48px;border:2px solid var(--line);border-radius:12px;background:var(--card);padding:8px 14px}
 :focus-visible{outline:3px solid var(--hot);outline-offset:2px}
 [hidden]{display:none!important}
-header,main{max-width:1240px;margin:auto;padding:16px}main{padding-top:0}
+header,main{max-width:1240px;margin:auto;padding:16px}header{padding-bottom:0}main{padding-top:4px}
 .top{display:flex;align-items:center;gap:8px;margin-bottom:14px}h1{font-size:40px;flex:1}
 #note{border:2px solid var(--line);border-radius:14px;background:var(--card);padding:12px 14px;margin-bottom:12px}#note p{margin:0}
 #tags{display:flex;gap:8px;overflow-x:auto;padding:12px 2px 4px}
 #tags button{flex:none;border-radius:99px}#tags [aria-pressed=true]{background:var(--ink);color:var(--bg)}
-#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(160px,45%),1fr));gap:12px}
-.card{padding:0;overflow:hidden;text-align:left;display:flex;flex-direction:column}
-.card i{display:block;width:100%;aspect-ratio:4/5;background:#17130a center/cover}
-.card b{padding:10px 12px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+#bar{position:sticky;top:0;z-index:2;background:var(--bg);max-width:1240px;margin:calc(-1*env(safe-area-inset-top)) auto 0;padding:env(safe-area-inset-top) 16px 10px}
+#bar .row{flex-wrap:nowrap;padding-top:4px}#bar .row>button{flex:none;padding:8px 12px;display:flex;align-items:center;gap:6px}#bar svg{width:20px;height:20px;fill:currentColor}
+#grid{--n:3;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:8px}
+@media(min-width:700px){#grid{grid-template-columns:repeat(calc(var(--n)*2),minmax(0,1fr))}}
+.card{padding:0;border-width:1.5px;overflow:hidden;text-align:left;display:flex;flex-direction:column}
+.card i{display:block;width:100%;aspect-ratio:1;background:#17130a center 35%/cover}
+.card b{margin:6px 8px 7px;font-size:13px;font-weight:600;line-height:1.25;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+#grid[data-n="4"]{gap:6px}#grid[data-n="4"] b{font-size:11px;margin:4px 5px 5px}#grid[data-n="2"] b{font-size:15px;margin:9px 11px 10px}
 #empty{text-align:center;padding:20px 0 48px}#empty svg{width:min(300px,80%);height:auto}#empty h2{font-size:30px;margin:12px 0 6px}#empty p{margin:0 auto 18px;max-width:42ch}
 dialog{border:0;padding:0;color:var(--ink);background:var(--bg);width:min(520px,100%);max-width:100%;max-height:calc(100% - env(safe-area-inset-top) - env(safe-area-inset-bottom));border-radius:18px}
 dialog::backdrop{background:#000b}
@@ -58,9 +62,11 @@ label{font-size:14px;font-weight:600;display:grid;gap:4px}
 <header>
   <div class="top"><h1>Cuk</h1><button id="bkBtn">Yedek</button><button class="main" id="addBtn">Video ekle</button></div>
   <div id="note" hidden><p><b>Önce ana ekrana ekle.</b> Safari'de Paylaş düğmesine, sonra "Ana Ekrana Ekle"ye dokun ve videoları oradan açtığın Cuk'a ekle. Safari'de eklediklerin ana ekrandaki uygulamada görünmez.</p></div>
-  <input id="q" type="search" placeholder="Ne anlatmak istiyorsun? Örn. pazartesi" aria-label="Video ara" autocomplete="off">
-  <div id="tags"></div>
 </header>
+<div id="bar">
+  <div class="row"><input id="q" type="search" placeholder="Başlık veya etiket ara" aria-label="Video ara" autocomplete="off"><button id="boy"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M1 1h8v8H1zM11 1h8v8h-8zM1 11h8v8H1zM11 11h8v8h-8z"/></svg><span></span></button></div>
+  <div id="tags"></div>
+</div>
 <main>
   <div id="grid"></div>
   <section id="empty">
@@ -168,6 +174,9 @@ function draw(){
 }
 function etiketler(){const n={};for(const v of list)for(const t of v.tags)n[t]=(n[t]||0)+1;return Object.keys(n).sort((a,b)=>n[b]-n[a])}
 $('q').oninput=draw;
+let boy=3;try{boy=[2,3,4].includes(+localStorage.getItem('cuk-boy'))?+localStorage.getItem('cuk-boy'):3}catch{}
+const boyut=()=>{$('grid').style.setProperty('--n',boy);$('grid').dataset.n=boy;$('boy').lastElementChild.textContent=boy;$('boy').setAttribute('aria-label',`Yan yana ${boy} video, değiştirmek için dokun`)};boyut();
+$('boy').onclick=()=>{boy=boy===4?2:boy+1;try{localStorage.setItem('cuk-boy',boy)}catch{}boyut()};
 $('tags').onclick=e=>{const b=e.target.closest('button');if(b){tag=b.dataset.t;draw()}};
 $('grid').onclick=e=>{const c=e.target.closest('.card');if(c)ac(list.find(v=>v.id===c.dataset.id))};
 
